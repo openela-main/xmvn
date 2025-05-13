@@ -1,23 +1,33 @@
 %bcond_with bootstrap
 
+%global java_arches aarch64 ppc64le s390x x86_64
 %if %{with bootstrap}
 %global mbi 1
 %endif
 
 Name:           xmvn
 Version:        4.0.0
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        Local Extensions for Apache Maven
 License:        ASL 2.0
 URL:            https://fedora-java.github.io/xmvn/
 BuildArch:      noarch
+ExclusiveArch:  %{java_arches} noarch
 
 Source0:        https://github.com/fedora-java/xmvn/releases/download/%{version}/xmvn-%{version}.tar.xz
 
-BuildRequires:  maven-local
+Patch:          0001-Simple-implementation-of-toolchains-https-github.com.patch
+Patch:          0002-it-Add-test-for-javadoc-MOJO-toolchains.patch
+
+Source8:        toolchains-openjdk8.xml
+Source11:       toolchains-openjdk11.xml
+Source17:       toolchains-openjdk17.xml
+Source21:       toolchains-openjdk21.xml
+
 %if %{with bootstrap}
 BuildRequires:  javapackages-bootstrap
 %else
+BuildRequires:  maven-local >= 6.4.0
 BuildRequires:  mvn(com.beust:jcommander)
 BuildRequires:  mvn(org.apache.commons:commons-compress)
 BuildRequires:  mvn(org.apache.maven.plugin-tools:maven-plugin-annotations)
@@ -111,6 +121,7 @@ Summary:        XMvn tools
 # Explicit javapackages-tools requires since scripts use
 # /usr/share/java-utils/java-functions
 Requires:       javapackages-tools
+Requires:       java-11-openjdk-headless
 Obsoletes:      xmvn-tools-pom < 4.0.0
 Obsoletes:      xmvn-bisect < 4.0.0
 Obsoletes:      xmvn-install < 4.0.0
@@ -136,8 +147,68 @@ Summary:        API documentation for %{name}
 %description    javadoc
 This package provides %{summary}.
 
+%if !0%{?specpartsdir:1}
+
+%package toolchain-openjdk8
+Summary:        xmvn-minimal binding for openjdk8
+Requires:       java-1.8.0-openjdk-devel
+Requires:       javapackages-tools
+Requires(meta): xmvn-minimal
+
+%description toolchain-openjdk8
+Configures xmvn-minimal to work with openjdk8.
+
+%files toolchain-openjdk8
+%ghost %{_jpbindingdir}/xmvn-toolchains.xml
+%dir %{_jpbindingdir}/xmvn-toolchains.xml.d
+%{_jpbindingdir}/xmvn-toolchains.xml.d/openjdk8
+
+%package toolchain-openjdk11
+Summary:        xmvn-minimal binding for openjdk11
+Requires:       java-11-openjdk-devel
+Requires:       javapackages-tools
+Requires(meta): xmvn-minimal
+
+%description toolchain-openjdk11
+Configures xmvn-minimal to work with openjdk11.
+
+%files toolchain-openjdk11
+%ghost %{_jpbindingdir}/xmvn-toolchains.xml
+%dir %{_jpbindingdir}/xmvn-toolchains.xml.d
+%{_jpbindingdir}/xmvn-toolchains.xml.d/openjdk11
+
+%package toolchain-openjdk17
+Summary:        xmvn-minimal binding for openjdk17
+Requires:       java-17-openjdk-devel
+Requires:       javapackages-tools
+Requires(meta): xmvn-minimal
+
+%description toolchain-openjdk17
+Configures xmvn-minimal to work with openjdk17.
+
+%files toolchain-openjdk17
+%ghost %{_jpbindingdir}/xmvn-toolchains.xml
+%dir %{_jpbindingdir}/xmvn-toolchains.xml.d
+%{_jpbindingdir}/xmvn-toolchains.xml.d/openjdk17
+
+%package toolchain-openjdk21
+Summary:        xmvn-minimal binding for openjdk21
+Requires:       java-21-openjdk-devel
+Requires:       javapackages-tools
+Requires(meta): xmvn-minimal
+
+%description toolchain-openjdk21
+Configures xmvn-minimal to work with openjdk21.
+
+%files toolchain-openjdk21
+%ghost %{_jpbindingdir}/xmvn-toolchains.xml
+%dir %{_jpbindingdir}/xmvn-toolchains.xml.d
+%{_jpbindingdir}/xmvn-toolchains.xml.d/openjdk21
+
+%endif
+
 %prep
-%setup -q
+%autosetup -p1
 
 %mvn_package ::tar.gz: __noinstall
 %mvn_package ":{xmvn,xmvn-connector}" xmvn
@@ -151,14 +222,14 @@ This package provides %{summary}.
 # Copy Maven home packaged as RPM instead of unpacking Maven binary
 # tarball with maven-dependency-plugin
 %pom_remove_plugin :maven-dependency-plugin
-maven_home=$(realpath $(dirname $(realpath $(%{?jpb_env} which mvn)))/..)
+maven_home=$(realpath $(dirname $(realpath $(%{?jpb_env} type -p mvn)))/..)
 mver=$(sed -n '/<mavenVersion>/{s/.*>\(.*\)<.*/\1/;p}' \
            xmvn-parent/pom.xml)
 mkdir -p target/dependency/
 cp -a "${maven_home}" target/dependency/apache-maven-$mver
 
 %build
-%mvn_build -j -- -P\\!quality
+%mvn_build -- -P\\!quality
 
 version=4.0.0
 tar --delay-directory-restore -xvf target/xmvn-*-bin.tar.gz
@@ -175,7 +246,7 @@ rm -f %{name}-${version}*/bin/*
 %mvn_install
 
 version=4.0.0
-maven_home=$(realpath $(dirname $(realpath $(%{?jpb_env} which mvn)))/..)
+maven_home=$(realpath $(dirname $(realpath $(%{?jpb_env} type -p mvn)))/..)
 
 install -d -m 755 %{buildroot}%{_datadir}/%{name}
 cp -r%{?mbi:L} %{name}-${version}*/* %{buildroot}%{_datadir}/%{name}/
@@ -216,6 +287,20 @@ cp -P ${maven_home}/bin/m2.conf %{buildroot}%{_datadir}/%{name}/bin/
 
 # Make sure javapackages config is not bundled
 rm -rf %{buildroot}%{_datadir}/%{name}/{configuration.xml,config.d/,conf/toolchains.xml,maven-metadata/}
+
+# Toolchains
+%if !0%{?specpartsdir:1}
+export RPM_SPECPARTS_DIR=/tmp
+%endif
+ln -sf %{_jpbindingdir}/xmvn-toolchains.xml %{buildroot}%{_datadir}/%{name}/conf/toolchains.xml
+install -p -m 644 %{SOURCE8} %{buildroot}%{_datadir}/%{name}/conf/toolchains-openjdk8.xml
+install -p -m 644 %{SOURCE11} %{buildroot}%{_datadir}/%{name}/conf/toolchains-openjdk11.xml
+install -p -m 644 %{SOURCE17} %{buildroot}%{_datadir}/%{name}/conf/toolchains-openjdk17.xml
+install -p -m 644 %{SOURCE21} %{buildroot}%{_datadir}/%{name}/conf/toolchains-openjdk21.xml
+%jp_binding --verbose --base-pkg xmvn-minimal --binding-pkg xmvn-toolchain-openjdk8 --variant openjdk8 --ghost xmvn-toolchains.xml --target %{_datadir}/%{name}/conf/toolchains-openjdk8.xml --requires java-1.8.0-openjdk-devel
+%jp_binding --verbose --base-pkg xmvn-minimal --binding-pkg xmvn-toolchain-openjdk11 --variant openjdk11 --ghost xmvn-toolchains.xml --target %{_datadir}/%{name}/conf/toolchains-openjdk11.xml --requires java-11-openjdk-devel
+%jp_binding --verbose --base-pkg xmvn-minimal --binding-pkg xmvn-toolchain-openjdk17 --variant openjdk17 --ghost xmvn-toolchains.xml --target %{_datadir}/%{name}/conf/toolchains-openjdk17.xml --requires java-17-openjdk-devel
+%jp_binding --verbose --base-pkg xmvn-minimal --binding-pkg xmvn-toolchain-openjdk21 --variant openjdk21 --ghost xmvn-toolchains.xml --target %{_datadir}/%{name}/conf/toolchains-openjdk21.xml --requires java-21-openjdk-devel
 
 # Workaround for rpm bug 447156 - rpm fails to change directory to symlink
 # https://docs.fedoraproject.org/en-US/packaging-guidelines/Directory_Replacement/
@@ -263,10 +348,15 @@ end
 %{_bindir}/%{name}-resolve
 %{_bindir}/%{name}-subst
 
-%files javadoc
+%files javadoc -f .mfiles-javadoc
 %license LICENSE NOTICE
 
 %changelog
+* Tue Dec 10 2024 Mikolaj Izdebski <mizdebsk@redhat.com> - 4.0.0-3
+- Add bindings for XMvn toolchains
+- Resolves: RHEL-70855, RHEL-70860
+- Related: RHEL-71057
+
 * Tue Aug 10 2021 Mohan Boddu <mboddu@redhat.com> - 4.0.0-2
 - Rebuilt for IMA sigs, glibc 2.34, aarch64 flags
   Related: rhbz#1991688
